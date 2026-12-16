@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-canvas text-slate-100 font-sans;
+  }
+
+  * {
+    @apply border-border;
+  }
+}
+
+.monaco-highlight-line {
+  background-color: rgba(239, 68, 68, 0.22) !important;
+  border-left: 3px solid #ef4444 !important;
+}
+
+.monaco-highlight-glyph {
+  background-color: #ef4444;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #080c14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1f2d47;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #33486e;
+}
