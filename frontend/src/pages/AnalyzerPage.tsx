@@ -3,10 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  Bot,
   Bug,
   CheckCircle2,
   Code2,
   FileUp,
+  GitBranch,
   Play,
   Sparkles,
   Trash2,
@@ -24,13 +26,16 @@ export function AnalyzerPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  const [inputMode, setInputMode] = useState<"paste" | "upload">("paste");
+  const [inputMode, setInputMode] = useState<"paste" | "upload" | "git">("paste");
   const [analysisType, setAnalysisType] = useState("full");
   const [includeAi, setIncludeAi] = useState(true);
   const [projectName, setProjectName] = useState("Workspace Analysis");
+  const [gitRepoUrl, setGitRepoUrl] = useState("");
+  const [gitBranch, setGitBranch] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<SelectedSourceFile[]>([]);
   const [zipArchive, setZipArchive] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
+  const [agentStarting, setAgentStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleLanguageChange = (nextLang: string) => {
@@ -70,7 +75,19 @@ export function AnalyzerPage() {
     setLoading(true);
     try {
       let result;
-      if (inputMode === "upload") {
+      if (inputMode === "git") {
+        if (!gitRepoUrl.trim()) {
+          throw new Error("Please enter a public GitHub repository URL (e.g. https://github.com/owner/repo).");
+        }
+        const gitRes = await api.analyzeGitRepo({
+          repo_url: gitRepoUrl.trim(),
+          branch: gitBranch.trim() || undefined,
+          analysis_type: analysisType,
+          include_ai: includeAi,
+          store_source_code: true,
+        });
+        result = gitRes.analysis;
+      } else if (inputMode === "upload") {
         if (zipArchive) {
           const form = new FormData();
           form.append("archive", zipArchive);
@@ -145,19 +162,61 @@ export function AnalyzerPage() {
       }));
       await queryClient.invalidateQueries({ queryKey: ["dashboard-stats"] });
       await queryClient.invalidateQueries({ queryKey: ["history-list"] });
+      return result;
     } catch (err: any) {
       setError(err?.message || "Analysis failed");
+      return null;
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRunAutonomousAgent = async () => {
+    setError(null);
+    setAgentStarting(true);
+    try {
+      const pasteFiles =
+        inputMode === "paste" && workspace.code.trim()
+          ? [
+              {
+                file_path: workspace.filename || "snippet.py",
+                code: workspace.code,
+                language: workspace.language,
+              },
+            ]
+          : undefined;
+
+      let targetAnalysis = workspace.activeAnalysis;
+      if (!targetAnalysis && !pasteFiles) {
+        targetAnalysis = await handleAnalyze();
+        if (!targetAnalysis) {
+          return;
+        }
+      }
+
+      const runRes = await api.runAgentWorkflow({
+        project_name: targetAnalysis?.project_name || projectName,
+        analysis_id: pasteFiles ? undefined : targetAnalysis?.id,
+        files: pasteFiles,
+        analysis_type: analysisType,
+        include_ai: includeAi,
+        store_source_code: true,
+        async_mode: true,
+      });
+      navigate(`/dashboard/agent-history?exec=${runRes.execution_id}`);
+    } catch (err: any) {
+      setError(err?.message || "Failed to launch autonomous agent");
+    } finally {
+      setAgentStarting(false);
     }
   };
 
   const active = workspace.activeAnalysis;
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-xl font-bold text-slate-50">Code Analysis Workspace</h1>
           <p className="text-xs text-slate-400">
             Upload single/multi-file projects or edit directly in Monaco for 4-layer hybrid analysis.
@@ -167,23 +226,39 @@ export function AnalyzerPage() {
           <Button
             variant={inputMode === "paste" ? "primary" : "outline"}
             size="sm"
-            onClick={() => setInputMode("paste")}
+            onClick={() => {
+              setInputMode("paste");
+              setError(null);
+            }}
           >
             <Code2 className="h-4 w-4" /> Paste Code
           </Button>
           <Button
             variant={inputMode === "upload" ? "primary" : "outline"}
             size="sm"
-            onClick={() => setInputMode("upload")}
+            onClick={() => {
+              setInputMode("upload");
+              setError(null);
+            }}
           >
             <FileUp className="h-4 w-4" /> Upload Code
+          </Button>
+          <Button
+            variant={inputMode === "git" ? "primary" : "outline"}
+            size="sm"
+            onClick={() => {
+              setInputMode("git");
+              setError(null);
+            }}
+          >
+            <GitBranch className="h-4 w-4" /> GitHub Repo URL
           </Button>
         </div>
       </div>
 
       {/* Analysis Controls */}
-      <Card className="p-4">
-        <div className="grid gap-3 md:grid-cols-5">
+      <Card className="min-w-0 p-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-5">
           <div>
             <label className="mb-1 block text-[11px] font-medium text-slate-400">Project Name</label>
             <Input
@@ -229,7 +304,7 @@ export function AnalyzerPage() {
             </Select>
           </div>
           <div className="flex items-end gap-2">
-            <Button onClick={handleAnalyze} disabled={loading} className="flex-1">
+            <Button onClick={handleAnalyze} disabled={loading || agentStarting} className="flex-1">
               <Play className="h-4 w-4" /> {loading ? "Analyzing..." : "Analyze Code"}
             </Button>
           </div>
@@ -246,6 +321,16 @@ export function AnalyzerPage() {
             Include contextual AI suspicion layer when configured (offline static + ML always run)
           </label>
           <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleRunAutonomousAgent}
+              disabled={loading || agentStarting}
+            >
+              <Bot className="h-3.5 w-3.5" />{" "}
+              {agentStarting ? "Launching Agent..." : "Run Autonomous Agent"}
+            </Button>
             <Button type="button" variant="secondary" size="sm" onClick={handleLoadExample}>
               <Sparkles className="h-3.5 w-3.5 text-accentCyan" /> Example Code
             </Button>
@@ -262,9 +347,54 @@ export function AnalyzerPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-12">
-        <div className="xl:col-span-7 space-y-4">
-          {inputMode === "upload" ? (
+      <div className="grid grid-cols-1 min-w-0 gap-6 xl:grid-cols-12">
+        <div className="min-w-0 xl:col-span-7 space-y-4">
+          {inputMode === "git" ? (
+            <Card className="p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <GitBranch className="h-4 w-4 text-accentCyan" /> Public GitHub Repository Ingestion
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Shallow-clones public HTTPS GitHub repositories without hooks or submodules, pins the commit SHA, and runs repository intelligence.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div className="md:col-span-2">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    Repository URL (HTTPS)
+                  </label>
+                  <Input
+                    value={gitRepoUrl}
+                    onChange={(e) => setGitRepoUrl(e.target.value)}
+                    placeholder="https://github.com/owner/repository"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    Branch (optional)
+                  </label>
+                  <Input
+                    value={gitBranch}
+                    onChange={(e) => setGitBranch(e.target.value)}
+                    placeholder="default branch"
+                  />
+                </div>
+              </div>
+              {active?.summary?.git_metadata && (
+                <div className="rounded-lg border border-accentCyan/30 bg-accentCyan/5 p-3 text-xs text-slate-200 space-y-1">
+                  <p className="font-semibold text-accentCyan">Ingested Repository Metadata</p>
+                  <p>
+                    Repo: <span className="font-mono">{active.summary.git_metadata.owner}/{active.summary.git_metadata.repo_name}</span> • Branch:{" "}
+                    <span className="font-mono">{active.summary.git_metadata.branch}</span>
+                  </p>
+                  <p>
+                    Pinned Commit: <span className="font-mono">{active.summary.git_metadata.commit_sha}</span>
+                  </p>
+                </div>
+              )}
+            </Card>
+          ) : inputMode === "upload" ? (
             <FileUploadZone
               selectedFiles={selectedFiles}
               zipArchive={zipArchive}
@@ -295,8 +425,8 @@ export function AnalyzerPage() {
         </div>
 
         {/* Live Findings Sidebar */}
-        <div className="xl:col-span-5">
-          <Card className="flex h-full flex-col">
+        <div className="min-w-0 xl:col-span-5">
+          <Card className="flex h-full min-w-0 flex-col overflow-hidden">
             <div className="border-b border-border px-5 py-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-slate-100">Analysis Results</h2>
@@ -307,14 +437,39 @@ export function AnalyzerPage() {
                 )}
               </div>
               {active && (
-                <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-400">
-                  <span>ML Risk: {active.ml_risk_score ?? 0}%</span>
-                  <span>•</span>
-                  <span>Files: {active.files_count}</span>
-                  <span>•</span>
-                  <span>Lines: {active.lines_analyzed}</span>
-                  <span>•</span>
-                  <span>AI: {active.summary?.ai_provider_used || "offline"}</span>
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex flex-wrap gap-2 text-[11px] text-slate-400">
+                    <span>ML Risk: {active.ml_risk_score ?? 0}%</span>
+                    <span>•</span>
+                    <span>Files: {active.files_count}</span>
+                    <span>•</span>
+                    <span>Lines: {active.lines_analyzed}</span>
+                    <span>•</span>
+                    <span>AI: {active.summary?.ai_provider_used || "offline"}</span>
+                  </div>
+                  {(active.summary?.frameworks?.length > 0 || active.summary?.test_files?.length > 0) && (
+                    <div className="flex flex-wrap gap-2 text-[10px] text-slate-400">
+                      {active.summary?.frameworks?.length > 0 && (
+                        <span>Frameworks: {active.summary.frameworks.join(", ")}</span>
+                      )}
+                      {active.summary?.test_files?.length > 0 && (
+                        <span>• Tests: {active.summary.test_files.length} file(s)</span>
+                      )}
+                    </div>
+                  )}
+                  {active.summary?.language_execution_support && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {Object.entries(active.summary.language_execution_support).map(([lang, info]: [string, any]) => (
+                        <span
+                          key={lang}
+                          className="rounded border border-border bg-canvas/70 px-2 py-0.5 text-[10px] text-slate-300"
+                          title={info?.limitations || ""}
+                        >
+                          {lang}: {info?.sandbox_test_execution ? `sandbox(${info?.test_runner})` : "static-only (sandbox unsupported)"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

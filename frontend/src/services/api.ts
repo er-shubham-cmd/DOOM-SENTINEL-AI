@@ -180,6 +180,20 @@ export const api = {
       `/analyze/jobs/${jobId}`
     ),
 
+  analyzeGitRepo: (payload: {
+    repo_url: string;
+    branch?: string;
+    analysis_type?: string;
+    include_ai?: boolean;
+    store_source_code?: boolean;
+  }) =>
+    request<any>("/analyze/git", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listGitIngestions: () => request<any[]>("/analyze/git/history"),
+
   resolveIssue: (issueId: number, isResolved: boolean) =>
     request<Issue>(`/bugs/issues/${issueId}/resolve`, {
       method: "PATCH",
@@ -296,7 +310,7 @@ export const api = {
   // Patch generation & verification
   listPatches: (analysisId?: number) => {
     const qs = analysisId ? `?analysis_id=${analysisId}` : "";
-    return request<any[]>(`/patches${qs}`);
+    return request<any[]>(`/patches/${qs}`);
   },
 
   getPatch: (patchId: number) => request<any>(`/patches/${patchId}`),
@@ -305,6 +319,24 @@ export const api = {
     request<any>("/patches/approve", {
       method: "POST",
       body: JSON.stringify({ patch_id: patchId, approve }),
+    }),
+
+  applyPatch: (patchId: number) =>
+    request<any>("/patches/apply", {
+      method: "POST",
+      body: JSON.stringify({ patch_id: patchId }),
+    }),
+
+  rollbackPatch: (patchId: number) =>
+    request<any>("/patches/rollback", {
+      method: "POST",
+      body: JSON.stringify({ patch_id: patchId }),
+    }),
+
+  regeneratePatch: (patchId: number, feedback?: string) =>
+    request<any>("/patches/regenerate", {
+      method: "POST",
+      body: JSON.stringify({ patch_id: patchId, feedback }),
     }),
 
   verifyPatch: (patchId: number) =>
@@ -328,14 +360,61 @@ export const api = {
     store_source_code?: boolean;
   }) => request<any>("/patches/generate", { method: "POST", body: JSON.stringify(payload) }),
 
-  // Agent workflow
+  // Agent workflow & Patch Sets
+  getSandboxStatus: () => request<any>("/patches/sandbox/status"),
+
+  listPatchSets: (analysisId?: number) => {
+    const qs = analysisId ? `?analysis_id=${analysisId}` : "";
+    return request<any[]>(`/patches/sets${qs}`);
+  },
+
+  getPatchSet: (patchSetId: number) => request<any>(`/patches/sets/${patchSetId}`),
+
+  generatePatchSet: (payload: {
+    analysis_id: number;
+    title?: string;
+    issue_description?: string;
+    target_files?: string[];
+    preferred_provider?: string;
+  }) =>
+    request<any>("/patches/sets/generate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  verifyPatchSet: (patchSetId: number) =>
+    request<any>("/patches/sets/verify", {
+      method: "POST",
+      body: JSON.stringify({ patch_set_id: patchSetId }),
+    }),
+
+  approvePatchSet: (patchSetId: number, approve: boolean) =>
+    request<any>("/patches/sets/approve", {
+      method: "POST",
+      body: JSON.stringify({ patch_set_id: patchSetId, approve }),
+    }),
+
+  applyPatchSet: (patchSetId: number) =>
+    request<any>("/patches/sets/apply", {
+      method: "POST",
+      body: JSON.stringify({ patch_set_id: patchSetId }),
+    }),
+
+  rollbackPatchSet: (patchSetId: number) =>
+    request<any>("/patches/sets/rollback", {
+      method: "POST",
+      body: JSON.stringify({ patch_set_id: patchSetId }),
+    }),
+
   runAgentWorkflow: (payload: {
     project_name: string;
-    files: { file_path: string; code: string; language?: string }[];
+    analysis_id?: number;
+    files?: { file_path: string; code: string; language?: string }[];
     analysis_type?: string;
     include_ai?: boolean;
     preferred_provider?: string;
     store_source_code?: boolean;
+    async_mode?: boolean;
   }) =>
     request<any>("/patches/agent/run", {
       method: "POST",
@@ -346,4 +425,10 @@ export const api = {
 
   getAgentExecution: (executionId: number) =>
     request<any>(`/patches/agent/history/${executionId}`),
+
+  cancelAgentExecution: (executionId: number) =>
+    request<any>("/patches/agent/cancel", {
+      method: "POST",
+      body: JSON.stringify({ execution_id: executionId }),
+    }),
 };

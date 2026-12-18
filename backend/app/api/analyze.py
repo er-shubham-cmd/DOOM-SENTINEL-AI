@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.ai.providers import get_supported_provider_names, resolve_active_provider
@@ -20,9 +21,18 @@ from app.schemas.analysis import (
 )
 from app.security.archive import extract_safe_zip_sources
 from app.services.analysis_persistence import persist_project_analysis, persist_single_analysis
+from app.services.git_ingestion import ingest_git_repository, list_git_ingestions
 from app.services.job_manager import job_registry
 
 router = APIRouter(tags=["Code Analysis"])
+
+
+class GitAnalyzeRequest(BaseModel):
+    repo_url: str
+    branch: Optional[str] = None
+    analysis_type: str = "full"
+    include_ai: bool = True
+    store_source_code: Optional[bool] = None
 
 
 @router.get("/capabilities", response_model=CapabilitiesResponse)
@@ -159,8 +169,9 @@ async def analyze_project(
             )
         for upload in files:
             raw = await upload.read(settings.MAX_FILE_SIZE_BYTES + 1)
-            safe_name = (upload.filename or "file.py").replace("\\", "/").lstrip("/")
-            if ".." in Path(safe_name).parts:
+            raw_name = upload.filename or "file.py"
+            safe_name = raw_name.replace("\\", "/").lstrip("/")
+            if "\x00" in raw_name or ":" in safe_name or ".." in Path(safe_name).parts:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid filename '{safe_name}'")
             try:
                 text, lang = validate_text_payload(raw, Path(safe_name).name, settings.MAX_FILE_SIZE_BYTES)
@@ -229,6 +240,52 @@ def analyze_project_json(
         include_ai=payload.include_ai,
         store_source_override=payload.store_source_code,
     )
+
+
+@router.post("/analyze/git", response_model=dict)
+def analyze_git_repository(
+    payload: GitAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Safely shallow-clone and analyze a public HTTPS Git repository pinned to its commit SHA."""
+    try:
+        return ingest_git_repository(
+            db=db,
+            user=current_user,
+            repo_url=payload.repo_url,
+            branch=payload.branch,
+            analysis_type=payload.analysis_type,
+            include_ai=payload.include_ai,
+            store_source_code=payload.store_source_code,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/analyze/git/history", response_model=List[dict])
+def get_git_ingestion_history(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = list_git_ingestions(db, current_user)
+    return [
+        {
+            "ingestion_id": r.id,
+            "analysis_id": r.analysis_id,
+            "repo_url": r.repo_url,
+            "provider": r.provider,
+            "owner": r.owner,
+            "repo_name": r.repo_name,
+            "branch": r.branch,
+            "commit_sha": r.commit_sha,
+            "files_count": r.files_count,
+            "status": r.status,
+            "error_message": r.error_message,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
 
 
 @router.get("/analyze/jobs/{job_id}", response_model=JobStatusResponse)

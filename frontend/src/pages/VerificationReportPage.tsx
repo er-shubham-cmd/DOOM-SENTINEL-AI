@@ -28,6 +28,7 @@ interface Verification {
 export function VerificationReportPage() {
   const { user } = useAuth();
   const [verifications, setVerifications] = useState<Verification[]>([]);
+  const [patchSets, setPatchSets] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,8 +40,12 @@ export function VerificationReportPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listVerifications();
+      const [res, setsRes] = await Promise.all([
+        api.listVerifications(),
+        api.listPatchSets().catch(() => []),
+      ]);
       setVerifications(res);
+      setPatchSets(setsRes);
     } catch (err: any) {
       setError(err?.message || "Failed to load verifications");
     } finally {
@@ -179,6 +184,30 @@ export function VerificationReportPage() {
           ))
         )}
       </div>
+
+      {/* Multi-File Coordinated PatchSet Verifications */}
+      {patchSets.length > 0 && (
+        <div className="space-y-3 pt-2">
+          <h2 className="text-sm font-semibold text-slate-100">
+            Coordinated Multi-File Patch Set Verifications
+          </h2>
+          {patchSets.map((ps) => (
+            <Card key={ps.patch_set_id} className="p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge className={getStatusColor(ps.verification_status)}>{ps.verification_status}</Badge>
+                  <span className="font-mono text-xs text-slate-300">{ps.title}</span>
+                </div>
+                <Badge className="border-border bg-panel text-slate-300">{ps.status}</Badge>
+              </div>
+              <p className="mt-2 text-xs text-slate-400">
+                Files ({ps.affected_files?.length || 0}): {(ps.affected_files || []).join(", ")}
+              </p>
+              <p className="mt-1 text-xs font-mono text-slate-300">{ps.verification_summary}</p>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

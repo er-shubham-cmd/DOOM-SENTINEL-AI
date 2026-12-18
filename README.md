@@ -21,10 +21,12 @@ DOOM SENTINEL AI is an autonomous repository auditing and verified patch generat
    - Detects hardcoded credentials, SQL injection risks, command injection, insecure deserialization, weak cryptography (`MD5`, `SHA-1`, `ECB`), TLS verification bypass (`verify=False`), path traversal, infinite loops, unreachable code, and unused variables.
 3. **Layer 3 — Local ML Risk Classifier + Provider-Independent AI Adapter**
    - **Local ML (No GPU required)**: `Scikit-learn` TF-IDF + structural risk classifier (`ml_risk_scorer.py`) produces defect risk probability (`0–100%`) and explainable structural signals on CPU.
-   - **Provider-Independent LLM Adapter**: Supports `Gemini`, `OpenAI`, `Anthropic`, `Ollama`, or `Offline` deterministic mode via backend-only environment configuration.
-4. **Layer 4 — Result Validation & Attribution**
-   - Clamps and verifies line numbers, deduplicates overlapping tool findings, and separates `compiler_diagnostic`, `static_analyzer`, `pattern_detector`, `ml_classifier`, and `ai_suspicion`.
-   - **Post-Fix Re-Validation**: Every AI/deterministic suggested fix is re-checked against static/syntax analyzers before reporting whether the fix passed validation.
+   - **Provider-Independent LLM Adapter**: Supports `Gemini`, `OpenAI`, `Anthropic`, `Groq`, `Ollama`, or `Offline` deterministic mode via backend-only environment configuration.
+4. **Layer 4 — Repository Intelligence, Sandboxed Verification & Coordinated Patch Sets**
+   - Cross-file AST dependency graph, broken symbol/import & circular dependency detection (`repo_intelligence.py`).
+   - Safe public GitHub HTTPS ingestion (`POST /api/analyze/git`) with SSRF protection, shallow `--depth 1` cloning, disabled hooks/submodules, and commit SHA pinning.
+   - Isolated sandbox execution (`sandbox_runner.py`) for bug reproduction and pre/post-patch `pytest` regression testing (allowlisted environment, path-traversal prevention, timeout enforcement, optional hardened Docker mode).
+   - Coordinated multi-file `PatchSet` generation, combined verification, approval-gated atomic apply, and complete rollback (`patch_set_service.py`).
 
 ---
 
@@ -81,7 +83,7 @@ Copy `.env.example` to `.env` at the repository root (or `backend/.env`):
 ```powershell
 Copy-Item .env.example .env
 ```
-Set a strong `JWT_SECRET_KEY`. Optionally add `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or configure `OLLAMA_BASE_URL` on the backend. Static analysis + Scikit-learn ML scoring work with **no API key**.
+Set a strong `JWT_SECRET_KEY`. Optionally add `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, or configure `OLLAMA_BASE_URL` on the backend. Static analysis + Scikit-learn ML scoring work with **no API key**.
 
 ### 2. Backend Setup (Python 3.12 `.venv`)
 ```powershell

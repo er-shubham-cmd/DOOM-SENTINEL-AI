@@ -43,7 +43,8 @@ def extract_safe_zip_sources(
 
             # Zip-Slip & path traversal protection
             if (
-                posix_path.is_absolute()
+                "\x00" in info.filename
+                or posix_path.is_absolute()
                 or ".." in posix_path.parts
                 or ":" in raw_name
                 or raw_name.startswith("/")

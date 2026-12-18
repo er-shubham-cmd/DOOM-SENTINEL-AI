@@ -161,6 +161,13 @@ export function HistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => navigate(`/dashboard/patch-review/${item.id}`)}
+                      >
+                        Patches
+                      </Button>
                       <Button size="sm" variant="secondary" onClick={() => openReport(item.id)}>
                         <Eye className="h-3.5 w-3.5" /> Open
                       </Button>

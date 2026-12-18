@@ -48,6 +48,7 @@ def client(db_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
 
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session

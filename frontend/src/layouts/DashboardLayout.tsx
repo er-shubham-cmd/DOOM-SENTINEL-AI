@@ -17,6 +17,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { AuthenticatedBackground } from "@/components/AuthenticatedBackground";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/utils/cn";
 
@@ -48,7 +49,7 @@ export function DashboardLayout() {
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col border-r border-border bg-surface">
+    <div className="flex h-full flex-col border-r border-cyan-500/20 bg-surface/75 backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-border px-4 py-4">
         <NavLink to="/" className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accentBlue/15 border border-accentBlue/30 text-accentCyan">
@@ -110,8 +111,10 @@ export function DashboardLayout() {
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas text-slate-100">
-      <aside className="hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
+    <div className="auth-shell-stage relative flex min-h-screen w-full max-w-full overflow-x-hidden bg-[#040814] text-slate-100">
+      <AuthenticatedBackground />
+
+      <aside className="relative z-10 hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
@@ -120,24 +123,24 @@ export function DashboardLayout() {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-border bg-surface/80 px-4 lg:px-6">
-          <div className="flex items-center gap-3">
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 items-center justify-between gap-2 border-b border-cyan-500/20 bg-surface/65 backdrop-blur-md px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
-              className="rounded-md p-1.5 text-slate-300 hover:bg-panel lg:hidden"
+              className="shrink-0 rounded-md p-1.5 text-slate-300 hover:bg-panel lg:hidden"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="text-xs text-slate-400">
+            <span className="truncate text-xs text-slate-400">
               Active File:{" "}
               <span className="font-mono text-slate-200">{workspace.filename}</span>
             </span>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex shrink-0 items-center gap-3 text-xs">
             {workspace.activeAnalysis && (
-              <span className="rounded-md border border-border bg-panel px-2.5 py-1 text-slate-300">
+              <span className="whitespace-nowrap rounded-md border border-border bg-panel px-2.5 py-1 text-slate-300">
                 Analysis #{workspace.activeAnalysis.id} •{" "}
                 <span className="text-accentCyan font-medium">
                   {workspace.activeAnalysis.total_issues} issues
@@ -147,7 +150,7 @@ export function DashboardLayout() {
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-4 lg:p-6">
           <Outlet />
         </main>
       </div>

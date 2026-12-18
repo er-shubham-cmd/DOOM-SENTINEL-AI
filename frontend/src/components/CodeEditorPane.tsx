@@ -124,7 +124,7 @@ export function CodeEditorPane({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-canvas">
+    <div className="min-w-0 w-full overflow-hidden rounded-xl border border-border bg-canvas">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-panel/70 px-3 py-2">
         <div className="flex items-center gap-2 text-xs text-slate-300">
           <span className="inline-block h-2 w-2 rounded-full bg-accentCyan" />
@@ -159,27 +159,29 @@ export function CodeEditorPane({
         </div>
       )}
 
-      <Editor
-        height={height}
-        language={monacoLanguage}
-        value={code}
-        theme="vs-dark"
-        onMount={handleMount}
-        onChange={(val) => onChange(val ?? "")}
-        options={{
-          readOnly,
-          fontSize: 13,
-          fontFamily: "'JetBrains Mono', monospace",
-          minimap: { enabled: false },
-          lineNumbers: "on",
-          automaticLayout: true,
-          autoIndent: "full",
-          tabSize: 4,
-          scrollBeyondLastLine: false,
-          glyphMargin: true,
-          padding: { top: 12, bottom: 12 },
-        }}
-      />
+      <div className="relative w-full min-w-0 max-w-full overflow-hidden" style={{ contain: "inline-size" }}>
+        <Editor
+          height={height}
+          language={monacoLanguage}
+          value={code}
+          theme="vs-dark"
+          onMount={handleMount}
+          onChange={(val) => onChange(val ?? "")}
+          options={{
+            readOnly,
+            fontSize: 13,
+            fontFamily: "'JetBrains Mono', monospace",
+            minimap: { enabled: false },
+            lineNumbers: "on",
+            automaticLayout: true,
+            autoIndent: "full",
+            tabSize: 4,
+            scrollBeyondLastLine: false,
+            glyphMargin: true,
+            padding: { top: 12, bottom: 12 },
+          }}
+        />
+      </div>
     </div>
   );
 }

@@ -5,11 +5,13 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.router import api_router
 from app.core.config import settings
 from app.database.session import Base, engine
 import app.models  # noqa: F401
+from app.services.sandbox_runner import get_sandbox_capabilities
 
 
 @asynccontextmanager
@@ -52,8 +54,26 @@ async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSON
 
 
 @app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": settings.APP_NAME}
+def health_check() -> JSONResponse:
+    """Verify application and database readiness without exposing secrets."""
+    db_status = "ok"
+    http_status = 200
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception:  # noqa: BLE001
+        db_status = "error"
+        http_status = 503
+
+    caps = get_sandbox_capabilities()
+    payload = {
+        "status": "ok" if db_status == "ok" else "degraded",
+        "service": settings.APP_NAME,
+        "environment": settings.APP_ENV,
+        "database": db_status,
+        "sandbox_mode": str(caps["isolation_mode"]),
+    }
+    return JSONResponse(status_code=http_status, content=payload)
 
 
 app.include_router(api_router, prefix=settings.API_PREFIX)

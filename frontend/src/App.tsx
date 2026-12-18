@@ -58,6 +58,7 @@ export default function App() {
               <Route path="reports" element={<ReportsPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="patch-review" element={<PatchReviewPage />} />
+              <Route path="patch-review/:analysisId" element={<PatchReviewPage />} />
               <Route path="verification-report" element={<VerificationReportPage />} />
               <Route path="agent-history" element={<AgentHistoryPage />} />
             </Route>

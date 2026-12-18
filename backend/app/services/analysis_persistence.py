@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.ai.service import convert_suspicions_to_findings, run_ai_contextual_review
 from app.analyzers.base import Finding, compute_quality_score, deduplicate_findings
 from app.analyzers.pipeline import PipelineResult, analyze_single_file
+from app.analyzers.repo_intelligence import analyze_repository_intelligence
 from app.models.analysis import Analysis
 from app.models.code_version import CodeVersion
 from app.models.issue import Issue
@@ -187,6 +188,15 @@ def persist_project_analysis(
         else:
             seen_hashes[h] = file_path
 
+    # Cross-file repository intelligence (dependency graph, broken imports, circular deps)
+    repo_intel = analyze_repository_intelligence(files)
+    if repo_intel.cross_file_findings:
+        all_findings = deduplicate_findings(
+            all_findings + repo_intel.cross_file_findings,
+            total_lines=max(1, total_lines),
+        )
+        all_tools.add("repo_intelligence")
+
     primary_lang = max(lang_counts.items(), key=lambda x: x[1])[0] if lang_counts else "python"
     quality_score = compute_quality_score(all_findings, max(1, total_lines))
     avg_ml = round(sum(ml_scores) / len(ml_scores), 1) if ml_scores else 0.0
@@ -212,6 +222,11 @@ def persist_project_analysis(
             "ai_provider_used": ai_provider_used,
             "ai_notes": ai_notes,
             "files": [fp for fp, _, _ in files],
+            "frameworks": repo_intel.frameworks,
+            "test_files": repo_intel.test_files,
+            "entry_points": repo_intel.entry_points,
+            "dependency_graph": repo_intel.dependency_graph,
+            "language_execution_support": repo_intel.language_execution_support,
         },
         should_store_code=should_store,
     )

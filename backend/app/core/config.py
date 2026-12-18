@@ -2,7 +2,7 @@ import secrets
 from pathlib import Path
 from typing import List
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -62,11 +62,22 @@ class Settings(BaseSettings):
     MAX_ZIP_SIZE_BYTES: int = 5242880  # 5 MB
     ANALYSIS_TIMEOUT_SECONDS: int = 20
 
+    # Git repository ingestion limits
+    GIT_ALLOWED_HOSTS: str = "github.com"
+    GIT_CLONE_TIMEOUT_SECONDS: int = 30
+    MAX_GIT_REPO_BYTES: int = 26214400  # 25 MB
+
+    # Sandbox execution limits
+    SANDBOX_TIMEOUT_SECONDS: int = 15
+    SANDBOX_MAX_OUTPUT_CHARS: int = 4000
+    SANDBOX_USE_DOCKER: bool = False
+    SANDBOX_DOCKER_IMAGE: str = "python:3.12-slim"
+
     # Storage paths
     REPORT_STORAGE_DIR: str = str(BASE_DIR / "storage" / "reports")
 
     # Provider-independent AI configuration (backend-only, never sent to client)
-    AI_PROVIDER: str = "auto"  # auto | gemini | openai | anthropic | ollama | offline
+    AI_PROVIDER: str = "auto"  # auto | gemini | openai | anthropic | groq | ollama | offline
     AI_REQUEST_TIMEOUT_SECONDS: int = 30
     AI_MAX_INPUT_CHARS: int = 24000
     AI_MAX_TOKENS: int = 2048
@@ -82,8 +93,17 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-3-5-sonnet-latest"
 
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "openai/gpt-oss-120b"
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen2.5-coder:7b"
+
+    @model_validator(mode="after")
+    def _enforce_production_safety(self) -> "Settings":
+        if self.APP_ENV.strip().lower() == "production":
+            self.DEBUG = False
+        return self
 
     @property
     def cors_origin_list(self) -> List[str]:

@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
+import { LoginCinematicBackground } from "@/components/LoginCinematicBackground";
 import { Button, Card, Input } from "@/components/ui/Primitives";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/services/api";
@@ -13,6 +14,13 @@ export function AuthPage() {
   const [mode, setMode] = useState<AuthMode>(
     ["login", "register", "reset"].includes(initialMode) ? initialMode : "login"
   );
+
+  useEffect(() => {
+    const paramMode = searchParams.get("mode") as AuthMode | null;
+    if (paramMode && ["login", "register", "reset"].includes(paramMode)) {
+      setMode(paramMode);
+    }
+  }, [searchParams]);
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -77,15 +85,17 @@ export function AuthPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4 py-12">
-      <Link to="/" className="mb-8 flex items-center gap-2.5">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-[#04070d] px-4 py-12">
+      <LoginCinematicBackground />
+
+      <Link to="/" className="relative z-10 mb-8 flex items-center gap-2.5">
         <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-accentBlue/30 bg-accentBlue/15 text-accentCyan">
           <ShieldCheck className="h-5 w-5" />
         </div>
         <span className="text-lg font-bold tracking-tight text-slate-50">DOOM SENTINEL AI</span>
       </Link>
 
-      <Card className="w-full max-w-md p-6">
+      <Card className="relative z-10 w-full max-w-md border-white/15 bg-surface/80 p-6 shadow-2xl backdrop-blur-md">
         <div className="mb-6 flex rounded-lg border border-border bg-canvas p-1 text-xs font-medium">
           {(["login", "register", "reset"] as AuthMode[]).map((tab) => (
             <button

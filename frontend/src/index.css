@@ -16,6 +16,11 @@
   }
 }
 
+.monaco-editor,
+.monaco-editor .overflow-guard {
+  max-width: 100% !important;
+}
+
 .monaco-highlight-line {
   background-color: rgba(239, 68, 68, 0.22) !important;
   border-left: 3px solid #ef4444 !important;
@@ -24,6 +29,14 @@
 .monaco-highlight-glyph {
   background-color: #ef4444;
   border-radius: 9999px;
+}
+
+/* Scope frosted-glass card readability strictly inside authenticated DashboardLayout so AuthPage stays untouched */
+.auth-shell-stage .bg-surface\/90 {
+  background-color: rgba(11, 18, 32, 0.72);
+  backdrop-filter: blur(12px);
+  border-color: rgba(56, 189, 248, 0.2);
+  box-shadow: 0 14px 36px -18px rgba(6, 182, 212, 0.3);
 }
 
 ::-webkit-scrollbar {
