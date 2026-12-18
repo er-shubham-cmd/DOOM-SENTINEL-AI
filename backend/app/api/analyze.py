@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -189,7 +190,8 @@ async def analyze_project(
             detail="Provide either 'files' or a '.zip' 'archive' upload.",
         )
 
-    if async_mode or len(validated_files) > 10:
+    is_serverless = bool(os.environ.get("VERCEL"))
+    if (async_mode or len(validated_files) > 10) and not is_serverless:
         job = job_registry.create(current_user.id)
         background_tasks.add_task(
             _run_background_project_job,

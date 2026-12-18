@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import tempfile
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,7 +17,12 @@ from app.services.sandbox_runner import get_sandbox_capabilities
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Path(settings.REPORT_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
+    try:
+        Path(settings.REPORT_STORAGE_DIR).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        fallback_dir = Path(tempfile.gettempdir()) / "doom_sentinel_reports"
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        settings.REPORT_STORAGE_DIR = str(fallback_dir)
     Base.metadata.create_all(bind=engine)
     yield
 

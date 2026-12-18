@@ -174,3 +174,35 @@ def test_duplicate_agent_execution_blocked_and_cancel_recovery(
     )
     assert ok_res.status_code == 200
     assert ok_res.json()["status"] == "completed"
+
+
+def test_vercel_serverless_config_sync_execution_and_cors_isolation(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+):
+    import tempfile
+    from app.core.config import Settings
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("POSTGRES_URL", "postgres://user:pass@ep-demo.neon.tech/neondb?sslmode=require")
+    s_vercel = Settings(APP_ENV="production")
+    assert s_vercel.DEBUG is False
+    assert s_vercel.REPORT_STORAGE_DIR.startswith(tempfile.gettempdir())
+    assert s_vercel.MAX_ZIP_SIZE_BYTES <= 4194304
+    assert s_vercel.DATABASE_URL == "postgresql+psycopg://user:pass@ep-demo.neon.tech/neondb?sslmode=require"
+    assert "https://ai-code-guardian-pink.vercel.app" not in s_vercel.cors_origin_list
+
+    # Even with async_mode=True under VERCEL=1, agent workflow runs synchronously cleanly
+    res = client.post(
+        "/api/patches/agent/run",
+        headers=auth_headers,
+        json={
+            "project_name": "Vercel Sync Agent",
+            "include_ai": False,
+            "async_mode": True,
+            "files": [{"file_path": "app.py", "language": "python", "code": "def f(x):\n    return x / 0\n"}],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["status"] == "completed"
+    assert res.json()["progress_percent"] == 100
+

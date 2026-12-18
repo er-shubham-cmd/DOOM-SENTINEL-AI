@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import io
 import ipaddress
 import os
 from pathlib import Path, PurePosixPath
@@ -13,7 +14,9 @@ import subprocess
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
+import zipfile
 
+import httpx
 from sqlalchemy.orm import Session
 
 from app.analyzers.base import SUPPORTED_EXTENSIONS, validate_text_payload
@@ -201,6 +204,73 @@ def _extract_cloned_sources(repo_dir: Path) -> Tuple[List[Tuple[str, str, str]],
     return extracted, skipped
 
 
+def _fetch_github_zipball(
+    owner: str,
+    repo_name: str,
+    branch: Optional[str],
+    clone_dir: Path,
+) -> Tuple[str, str]:
+    """Safely download and extract a public GitHub repo zipball when git CLI is absent (serverless fallback)."""
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "doom-sentinel-ai/1.0",
+    }
+    timeout = float(settings.GIT_CLONE_TIMEOUT_SECONDS)
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        meta_url = f"https://api.github.com/repos/{owner}/{repo_name}"
+        meta_res = client.get(meta_url, headers=headers)
+        if meta_res.status_code != 200:
+            raise ValueError(f"Failed to fetch public GitHub repository metadata (HTTP {meta_res.status_code}).")
+        repo_meta = meta_res.json()
+        resolved_branch = branch or str(repo_meta.get("default_branch") or "main")
+
+        ref_url = f"https://api.github.com/repos/{owner}/{repo_name}/commits/{resolved_branch}"
+        ref_res = client.get(ref_url, headers=headers)
+        if ref_res.status_code != 200:
+            raise ValueError(f"Branch '{resolved_branch}' not found on public repository (HTTP {ref_res.status_code}).")
+        commit_sha = str(ref_res.json().get("sha") or "")[:64]
+        if not commit_sha:
+            raise ValueError("Unable to resolve commit SHA for repository snapshot.")
+
+        _verify_public_dns("codeload.github.com")
+        zip_url = f"https://codeload.github.com/{owner}/{repo_name}/zip/{commit_sha}"
+        zip_res = client.get(zip_url, headers=headers)
+        if zip_res.status_code != 200:
+            raise ValueError(f"Failed to download repository archive (HTTP {zip_res.status_code}).")
+        raw_zip = zip_res.content
+        if len(raw_zip) > settings.MAX_GIT_REPO_BYTES:
+            raise ValueError(
+                f"Repository archive exceeds maximum allowed size ({settings.MAX_GIT_REPO_BYTES // (1024 * 1024)} MB)."
+            )
+
+    clone_dir.mkdir(parents=True, exist_ok=True)
+    clone_resolved = clone_dir.resolve()
+    total_unpacked = 0
+    with zipfile.ZipFile(io.BytesIO(raw_zip)) as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            # Reject symlinks embedded inside archive entries
+            if (member.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            raw_parts = PurePosixPath(member.filename.replace("\\", "/")).parts
+            # GitHub zipballs wrap everything in "<repo>-<sha>/..."
+            rel_parts = raw_parts[1:] if len(raw_parts) > 1 else raw_parts
+            if not rel_parts or any(part in ("..", "", ".") or ":" in part for part in rel_parts):
+                raise ValueError(f"Unsafe archive entry path rejected: {member.filename}")
+            target_path = (clone_dir.joinpath(*rel_parts)).resolve()
+            if clone_resolved not in target_path.parents:
+                raise ValueError(f"Path traversal attempt rejected in archive: {member.filename}")
+            total_unpacked += max(0, member.file_size)
+            if total_unpacked > settings.MAX_GIT_REPO_BYTES * 2:
+                raise ValueError("Extracted repository archive exceeds safety size limit.")
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member, "r") as src_fh:
+                target_path.write_bytes(src_fh.read(settings.MAX_FILE_SIZE_BYTES + 1))
+
+    return resolved_branch[:120], commit_sha
+
+
 def ingest_git_repository(
     db: Session,
     user: User,
@@ -219,7 +289,8 @@ def ingest_git_repository(
     if clean_branch and not re.match(r"^[A-Za-z0-9._/-]{1,120}$", clean_branch):
         raise ValueError("Invalid branch name.")
 
-    if not shutil.which("git"):
+    git_available = bool(shutil.which("git"))
+    if not git_available and validated.host != "github.com":
         raise ValueError("Git CLI is not available on this host.")
 
     temp_root = Path(tempfile.mkdtemp(prefix="doom_git_"))
@@ -243,59 +314,67 @@ def ingest_git_repository(
     db.refresh(ingestion)
 
     try:
-        env = _git_subprocess_env(empty_gitconfig)
-        clone_cmd = [
-            "git",
-            "clone",
-            "--depth",
-            "1",
-            "--no-tags",
-            "--single-branch",
-            "-c",
-            "core.hooksPath=__disabled_hooks__",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "core.symlinks=false",
-        ]
-        if clean_branch:
-            clone_cmd.extend(["--branch", clean_branch])
-        clone_cmd.extend([validated.normalized_url, str(clone_dir)])
+        if git_available:
+            env = _git_subprocess_env(empty_gitconfig)
+            clone_cmd = [
+                "git",
+                "clone",
+                "--depth",
+                "1",
+                "--no-tags",
+                "--single-branch",
+                "-c",
+                "core.hooksPath=__disabled_hooks__",
+                "-c",
+                "submodule.recurse=false",
+                "-c",
+                "core.symlinks=false",
+            ]
+            if clean_branch:
+                clone_cmd.extend(["--branch", clean_branch])
+            clone_cmd.extend([validated.normalized_url, str(clone_dir)])
 
-        try:
-            proc = subprocess.run(
-                clone_cmd,
+            try:
+                proc = subprocess.run(
+                    clone_cmd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=settings.GIT_CLONE_TIMEOUT_SECONDS,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise ValueError(
+                    f"Git clone timed out after {settings.GIT_CLONE_TIMEOUT_SECONDS}s."
+                ) from exc
+
+            if proc.returncode != 0:
+                err_msg = (proc.stderr or proc.stdout or "Clone failed").strip()
+                # Sanitize error so no path internals leak
+                raise ValueError(f"Failed to clone public repository: {err_msg[:240]}")
+
+            sha_proc = subprocess.run(
+                ["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=settings.GIT_CLONE_TIMEOUT_SECONDS,
+                timeout=5,
             )
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError(
-                f"Git clone timed out after {settings.GIT_CLONE_TIMEOUT_SECONDS}s."
-            ) from exc
-
-        if proc.returncode != 0:
-            err_msg = (proc.stderr or proc.stdout or "Clone failed").strip()
-            # Sanitize error so no path internals leak
-            raise ValueError(f"Failed to clone public repository: {err_msg[:240]}")
-
-        sha_proc = subprocess.run(
-            ["git", "-C", str(clone_dir), "rev-parse", "HEAD"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        branch_proc = subprocess.run(
-            ["git", "-C", str(clone_dir), "rev-parse", "--abbrev-ref", "HEAD"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        commit_sha = (sha_proc.stdout or "").strip()[:64]
-        resolved_branch = (branch_proc.stdout or clean_branch or "main").strip()[:120]
+            branch_proc = subprocess.run(
+                ["git", "-C", str(clone_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            commit_sha = (sha_proc.stdout or "").strip()[:64]
+            resolved_branch = (branch_proc.stdout or clean_branch or "main").strip()[:120]
+        else:
+            resolved_branch, commit_sha = _fetch_github_zipball(
+                validated.owner,
+                validated.repo_name,
+                clean_branch,
+                clone_dir,
+            )
 
         files, skipped_notes = _extract_cloned_sources(clone_dir)
         project_label = f"{validated.owner}/{validated.repo_name}"

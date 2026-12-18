@@ -48,5 +48,5 @@ def download_report(
     return FileResponse(
         path=str(out_path),
         media_type=media_type,
-        filename=f"ai-code-guardian-report-{analysis.id}.{format}",
+        filename=f"doom-sentinel-ai-report-{analysis.id}.{format}",
     )

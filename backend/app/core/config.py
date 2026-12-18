@@ -1,5 +1,7 @@
+import os
 import secrets
 from pathlib import Path
+import tempfile
 from typing import List
 
 from pydantic import Field, field_validator, model_validator
@@ -54,7 +56,7 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     FRONTEND_URL: str = ""
-    PRODUCTION_FRONTEND_ORIGIN: str = "https://ai-code-guardian-pink.vercel.app"
+    PRODUCTION_FRONTEND_ORIGIN: str = ""
 
     # File upload & analysis limits
     MAX_FILE_SIZE_BYTES: int = 524288  # 512 KB
@@ -103,6 +105,16 @@ class Settings(BaseSettings):
     def _enforce_production_safety(self) -> "Settings":
         if self.APP_ENV.strip().lower() == "production":
             self.DEBUG = False
+        if os.environ.get("VERCEL"):
+            # Serverless deployment root (/var/task) is read-only; route temp artifacts to /tmp
+            if self.REPORT_STORAGE_DIR == str(BASE_DIR / "storage" / "reports"):
+                self.REPORT_STORAGE_DIR = str(Path(tempfile.gettempdir()) / "doom_sentinel_reports")
+            # Keep ZIP uploads within Vercel's 4.5 MB function request payload ceiling
+            self.MAX_ZIP_SIZE_BYTES = min(self.MAX_ZIP_SIZE_BYTES, 4194304)
+            # Accept Vercel Marketplace POSTGRES_URL when DATABASE_URL is not overridden
+            pg_fallback = os.environ.get("POSTGRES_URL", "").strip()
+            if self.DATABASE_URL.startswith("sqlite") and pg_fallback:
+                self.DATABASE_URL = self._normalize_database_url(pg_fallback)
         return self
 
     @property

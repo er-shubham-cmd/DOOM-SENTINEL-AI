@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: ai-code-guardian-api
+    name: doom-sentinel-ai-api
     runtime: python
     plan: free
     rootDir: backend
@@ -22,15 +22,15 @@ services:
         sync: false
       - key: DATABASE_URL
         fromDatabase:
-          name: ai-code-guardian-db
+          name: doom-sentinel-ai-db
           property: connectionString
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
         sync: false
       - key: FRONTEND_URL
-        value: https://ai-code-guardian-pink.vercel.app
+        sync: false
 
 databases:
-  - name: ai-code-guardian-db
+  - name: doom-sentinel-ai-db
     plan: free

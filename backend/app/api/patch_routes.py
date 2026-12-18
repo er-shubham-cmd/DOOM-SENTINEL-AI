@@ -1,6 +1,7 @@
 """API routes for DOOM SENTINEL AI patch generation, coordinated patch sets, verification, and agent history."""
 
 import json
+import os
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
@@ -548,7 +549,7 @@ def run_agent_workflow_endpoint(
                 detail=f"An autonomous agent execution (#{active_dup.id}) is already running for this repository.",
             )
 
-    if payload.async_mode:
+    if payload.async_mode and not os.environ.get("VERCEL"):
         execution = AgentExecution(
             user_id=current_user.id,
             analysis_id=payload.analysis_id,

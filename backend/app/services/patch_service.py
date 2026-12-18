@@ -951,6 +951,8 @@ def run_agent_workflow(
         return {
             "execution_id": execution.id,
             "status": execution.status,
+            "current_step": execution.current_step,
+            "progress_percent": execution.progress_percent,
             "project_name": project_name,
             "analysis_id": resolved_analysis_id,
             "steps": step_results,

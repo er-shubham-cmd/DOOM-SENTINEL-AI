@@ -57,16 +57,21 @@ def test_cors_origin_normalization_and_production_origin():
 
     s_prod = Settings(
         APP_ENV="production",
-        CORS_ORIGINS=' "http://localhost:5173/", * , https://ai-code-guardian-pink.vercel.app/ ',
-        FRONTEND_URL="https://ai-code-guardian-pink.vercel.app/",
+        CORS_ORIGINS=' "http://localhost:5173/", * , https://doom-sentinel-ai.vercel.app/ ',
+        FRONTEND_URL="https://doom-sentinel-ai.vercel.app/",
     )
     assert "*" not in s_prod.cors_origin_list
-    assert "https://ai-code-guardian-pink.vercel.app" in s_prod.cors_origin_list
+    assert "https://doom-sentinel-ai.vercel.app" in s_prod.cors_origin_list
     assert "http://localhost:5173" in s_prod.cors_origin_list
 
-    # Even if CORS_ORIGINS only lists localhost in Render Dashboard, production exact origin is allowed
-    s_default = Settings(APP_ENV="production", CORS_ORIGINS="http://localhost:5173")
-    assert "https://ai-code-guardian-pink.vercel.app" in s_default.cors_origin_list
+    # Protected project origin must NOT be auto-included in production CORS defaults
+    s_default = Settings(
+        APP_ENV="production",
+        CORS_ORIGINS="http://localhost:5173",
+        PRODUCTION_FRONTEND_ORIGIN="https://doom-sentinel-ai.vercel.app",
+    )
+    assert "https://doom-sentinel-ai.vercel.app" in s_default.cors_origin_list
+    assert "https://ai-code-guardian-pink.vercel.app" not in Settings(APP_ENV="production").cors_origin_list
 
     tmp_app = FastAPI()
     tmp_app.add_middleware(
@@ -85,13 +90,13 @@ def test_cors_origin_normalization_and_production_origin():
     allowed = tc.options(
         "/api/auth/register",
         headers={
-            "Origin": "https://ai-code-guardian-pink.vercel.app",
+            "Origin": "https://doom-sentinel-ai.vercel.app",
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type",
         },
     )
     assert allowed.status_code == 200
-    assert allowed.headers.get("access-control-allow-origin") == "https://ai-code-guardian-pink.vercel.app"
+    assert allowed.headers.get("access-control-allow-origin") == "https://doom-sentinel-ai.vercel.app"
     assert allowed.headers.get("access-control-allow-credentials") == "true"
 
     blocked = tc.options(
